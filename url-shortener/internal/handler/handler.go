@@ -1,0 +1,56 @@
+package handler
+
+import (
+	"errors"
+	"url-shortener/internal/store"
+
+	"github.com/gin-gonic/gin"
+)
+
+type shortenReq struct {
+	URL string `json:"url" binding:"required"`
+}
+type Handler struct {
+	store *store.Store
+}
+
+func New(s *store.Store) *Handler {
+	return &Handler{store: s}
+}
+func (h *Handler) Ping(c *gin.Context) {
+	c.JSON(200, gin.H{"message": "pong"})
+}
+func (h *Handler) Shorten(c *gin.Context) {
+
+	var req shortenReq
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(400, gin.H{"message": err.Error()})
+		return
+	}
+	code, err := h.store.Save(c.Request.Context(), req.URL)
+	if err != nil {
+		c.JSON(500, gin.H{"error": "could not save url"})
+		return
+	}
+	c.JSON(200, gin.H{"code": code, "short_url": "http://localhost:8080/api/" + code})
+	return
+}
+func (h *Handler) Redirect(c *gin.Context) {
+	code := c.Params.ByName("code")
+	url, err := h.store.Get(c.Request.Context(), code)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			c.JSON(404, gin.H{"error": "notfound"})
+			return
+		}
+		c.JSON(500, gin.H{"error": "could not read url"})
+		return
+	}
+	c.Redirect(302, url)
+}
+func (h *Handler) Register(r *gin.Engine) {
+	api := r.Group("/api")
+	api.GET("/ping", h.Ping)
+	api.POST("/shorten", h.Shorten)
+	api.GET("/:code", h.Redirect)
+}
