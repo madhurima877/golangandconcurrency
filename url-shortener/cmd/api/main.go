@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"os"
+	"url-shortener/internal/events"
 	"url-shortener/internal/handler"
 	"url-shortener/internal/store"
 
@@ -14,6 +15,9 @@ func main() {
 	ctx := context.Background()
 	redisAddr := getEnv("REDIS_ADDR", "localhost:6379")
 	port := getEnv("PORT", "8080")
+	broker := getEnv("KAFKA_BROKER", "localhost:9092")
+	p := events.NewProducer(broker, "clicks")
+	defer p.Close()
 	s, err := store.New(ctx, redisAddr)
 	if err != nil {
 		log.Fatal(err)
@@ -21,7 +25,7 @@ func main() {
 	if err := s.Ping(ctx); err != nil {
 		log.Fatal(err)
 	}
-	h := handler.New(s)
+	h := handler.New(s, p)
 	r := gin.Default()
 	h.Register(r)
 

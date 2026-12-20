@@ -2,6 +2,9 @@ package handler
 
 import (
 	"errors"
+	"log"
+	"time"
+	"url-shortener/internal/events"
 	"url-shortener/internal/store"
 
 	"github.com/gin-gonic/gin"
@@ -11,11 +14,12 @@ type shortenReq struct {
 	URL string `json:"url" binding:"required"`
 }
 type Handler struct {
-	store *store.Store
+	store    *store.Store
+	producer *events.Producer
 }
 
-func New(s *store.Store) *Handler {
-	return &Handler{store: s}
+func New(s *store.Store, p *events.Producer) *Handler {
+	return &Handler{store: s, producer: p}
 }
 func (h *Handler) Ping(c *gin.Context) {
 	c.JSON(200, gin.H{"message": "pong"})
@@ -45,6 +49,10 @@ func (h *Handler) Redirect(c *gin.Context) {
 		}
 		c.JSON(500, gin.H{"error": "could not read url"})
 		return
+	}
+	ev := events.ClickEvent{Code: code, IP: c.ClientIP(), Time: time.Now()}
+	if err := h.producer.Publish(c.Request.Context(), ev); err != nil {
+		log.Println("publish click: ", err)
 	}
 	c.Redirect(302, url)
 }
