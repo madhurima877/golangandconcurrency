@@ -10,8 +10,11 @@ var (
 	mu     sync.RWMutex
 )
 
-func CreateEvent() {
+func CreateEvent(event models.Event) {
 	mu.Lock()
 	defer mu.Unlock()
 	events[event.ID] = event
+}
+func GetAllEvents() []models.Event {
+	return events
 }

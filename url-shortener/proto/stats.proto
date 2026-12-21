@@ -1,0 +1,14 @@
+syntax="proto3";
+package stats;
+option go_package = "url-shortener/internal/statspb";
+service Stats{
+    rpc GetStats(GetStatsRequest)returns(GetStatsResponse);
+}
+message GetStatsRequest{
+    string code=1;
+}
+message GetStatsResponse{
+   string code=1;
+   string url=2;
+   int64 clicks=3;
+}

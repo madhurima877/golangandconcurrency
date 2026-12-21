@@ -41,3 +41,13 @@ func (s *Store) Get(ctx context.Context, code string) (string, error) {
 	}
 	return url, err
 }
+func (s *Store) IncrClicks(ctx context.Context, code string) error {
+	return s.rbd.Incr(ctx, "clicks:"+code).Err()
+}
+func (s *Store) Clicks(ctx context.Context, code string) (int64, error) {
+	n, err := s.rbd.Get(ctx, "clicks:"+code).Int64()
+	if err == redis.Nil {
+		return 0, nil
+	}
+	return n, err
+}
