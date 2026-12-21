@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"time"
 
 	"github.com/redis/go-redis/v9"
 )
@@ -22,14 +23,14 @@ func New(ctx context.Context, addr string) (*Store, error) {
 func (s *Store) Ping(ctx context.Context) error {
 	return s.rbd.Ping(ctx).Err()
 }
-func (s *Store) Save(ctx context.Context, url string) (string, error) {
+func (s *Store) Save(ctx context.Context, url string, ttl time.Duration) (string, error) {
 	id, err := s.rbd.Incr(ctx, "next_id").Result()
 	if err != nil {
 
 		return "", err
 	}
 	code := strconv.FormatInt(id, 36)
-	if err := s.rbd.Set(ctx, "url:"+code, url, 0).Err(); err != nil {
+	if err := s.rbd.Set(ctx, "url:"+code, url, ttl).Err(); err != nil {
 		return "", err
 	}
 	return code, nil
@@ -50,4 +51,15 @@ func (s *Store) Clicks(ctx context.Context, code string) (int64, error) {
 		return 0, nil
 	}
 	return n, err
+}
+
+func (s *Store) Allow(ctx context.Context, key string, limit int64, window time.Duration) (bool, error) {
+	n, err := s.rbd.Incr(ctx, "rate:"+key).Result()
+	if err != nil {
+		return false, err
+	}
+	if n == 1 {
+		s.rbd.Expire(ctx, "rate:"+key, window)
+	}
+	return n <= limit, nil
 }

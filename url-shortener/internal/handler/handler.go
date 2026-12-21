@@ -11,7 +11,8 @@ import (
 )
 
 type shortenReq struct {
-	URL string `json:"url" binding:"required"`
+	URL        string `json:"url" binding:"required"`
+	TTLSeconds int64  `json:"ttl_seconds"`
 }
 type Handler struct {
 	store    *store.Store
@@ -31,7 +32,8 @@ func (h *Handler) Shorten(c *gin.Context) {
 		c.JSON(400, gin.H{"message": err.Error()})
 		return
 	}
-	code, err := h.store.Save(c.Request.Context(), req.URL)
+	ttl := time.Duration(req.TTLSeconds) * time.Second
+	code, err := h.store.Save(c.Request.Context(), req.URL, ttl)
 	if err != nil {
 		c.JSON(500, gin.H{"error": "could not save url"})
 		return
@@ -59,6 +61,21 @@ func (h *Handler) Redirect(c *gin.Context) {
 func (h *Handler) Register(r *gin.Engine) {
 	api := r.Group("/api")
 	api.GET("/ping", h.Ping)
-	api.POST("/shorten", h.Shorten)
+	api.POST("/shorten", h.RateLimit(5, time.Minute), h.Shorten)
 	api.GET("/:code", h.Redirect)
+}
+
+func (h *Handler) RateLimit(limit int64, window time.Duration) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		ok, err := h.store.Allow(c.Request.Context(), c.ClientIP(), limit, window)
+		if err != nil {
+			c.Next()
+			return
+		}
+		if !ok {
+			c.AbortWithStatusJSON(429, gin.H{"error": "too many requests"})
+			return
+		}
+		c.Next()
+	}
 }
