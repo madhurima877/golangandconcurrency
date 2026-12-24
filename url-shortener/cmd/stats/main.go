@@ -5,6 +5,8 @@ import (
 	"log"
 	"net"
 	"os"
+	"os/signal"
+	"syscall"
 	grpcServer "url-shortener/internal/grpcserver"
 	"url-shortener/internal/statspb"
 	"url-shortener/internal/store"
@@ -13,7 +15,8 @@ import (
 )
 
 func main() {
-	ctx := context.Background()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	s, err := store.New(ctx, getEnv("REDIS_ADDR", "localhost:6379"))
 	if err != nil {
 		log.Fatal(err)
@@ -27,10 +30,18 @@ func main() {
 	}
 	gs := grpc.NewServer()
 	statspb.RegisterStatsServer(gs, grpcServer.New(s))
+	go func() {
+		if err := gs.Serve(lis); err != nil {
+			log.Fatal(err)
+		}
+	}()
+
 	log.Println("grpc stats server on", lis.Addr())
-	if err := gs.Serve(lis); err != nil {
-		log.Fatal(err)
-	}
+
+	<-ctx.Done()
+	log.Println("shutting down...")
+	gs.GracefulStop()
+	log.Println("bye")
 }
 func getEnv(key, def string) string {
 	if v := os.Getenv(key); v != "" {

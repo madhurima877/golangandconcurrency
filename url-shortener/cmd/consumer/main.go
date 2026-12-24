@@ -3,8 +3,11 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"os"
+	"os/signal"
+	"syscall"
 	"url-shortener/internal/events"
 	"url-shortener/internal/store"
 
@@ -12,7 +15,8 @@ import (
 )
 
 func main() {
-	ctx := context.Background()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	s, err := store.New(ctx, getEnv("REDIS_ADDR", "localhost:6379"))
 	if err != nil {
 		log.Fatal(err)
@@ -30,6 +34,9 @@ func main() {
 	for {
 		m, err := r.ReadMessage(ctx)
 		if err != nil {
+			if errors.Is(err, context.Canceled) {
+				break
+			}
 			log.Println("read:", err)
 			break
 		}
@@ -44,6 +51,7 @@ func main() {
 		}
 		log.Println("counted click for", ev.Code)
 	}
+	log.Println("consumer stopped")
 
 }
 func getEnv(key, def string) string {
