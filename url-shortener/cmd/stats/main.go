@@ -39,7 +39,7 @@ func main() {
 	log.Println("grpc stats server on", lis.Addr())
 
 	<-ctx.Done()
-	log.Println("shutting down...")
+	log.Println("shutting down. ..")
 	gs.GracefulStop()
 	log.Println("bye")
 }
