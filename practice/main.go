@@ -2,72 +2,212 @@ package main
 
 import (
 	"context"
+	"io"
 	"log"
+	"net/http"
 	"sync"
+	"time"
 )
 
+type API struct {
+	Name string
+	URL  string
+}
+type Result struct {
+	Name      string
+	Data      interface{}
+	Error     string
+	TimeTaken time.Duration
+}
+
 func main() {
-	arr := []int{1, 2}
-	appends(&arr, 3)
-	log.Println(arr)
-}
-func appends(arr *[]int, i int) {
-	*arr = append(*arr, i)
-}
-
-func processWithWorkers(ctx context.Context, tasks []func() error, workerCount int) []error {
-	var wg sync.WaitGroup
-	res := make(chan error)
-	result := []error{}
-	jobs := make(chan func() error)
-
-	for i := 1; i <= workerCount; i++ {
-		wg.Add(1)
-		go worker(&wg, jobs, ctx, res)
+	apis := []API{
+		{
+			Name: "Example1",
+			URL:  "https://example.com",
+		},
+		{
+			Name: "Example2",
+			URL:  "https://www.google.com",
+		},
+		{
+			Name: "Example3",
+			URL:  "https://httpbin.org/get",
+		},
+		{
+			Name: "SlowAPI",
+			URL:  "https://httpbin.org/delay/5",
+		},
+		{
+			Name: "Example1",
+			URL:  "https://example.com",
+		},
+		{
+			Name: "Example2",
+			URL:  "https://www.google.com",
+		},
+		{
+			Name: "Example3",
+			URL:  "https://httpbin.org/get",
+		},
+		{
+			Name: "SlowAPI",
+			URL:  "https://httpbin.org/delay/5",
+		},
+		{
+			Name: "Example2",
+			URL:  "https://www.google.com",
+		},
+		{
+			Name: "Example3",
+			URL:  "https://httpbin.org/get",
+		},
+		{
+			Name: "SlowAPI",
+			URL:  "https://httpbin.org/delay/5",
+		},
 	}
 
+	jobs := make(chan API)
+	result1 := make(chan Result)
+	var result2 []Result
+	var wg sync.WaitGroup
+	concurrentStart := time.Now()
+
+	for i := 1; i <= 3; i++ {
+		wg.Add(1)
+		go Worker(i, &wg, jobs, result1)
+
+	}
 	go func() {
 		defer close(jobs)
-		for i := 0; i < len(tasks); i++ {
-			jobs <- tasks[i]
-
+		for _, api := range apis {
+			jobs <- api
 		}
 	}()
 	go func() {
-
 		wg.Wait()
-		close(res)
+		close(result1)
 	}()
 
-	for {
-		select {
-		case <-ctx.Done():
-			return result
-		case d, ok := <-res:
-			if !ok {
-				return result
-			}
-			result = append(result, d)
-		}
-
+	for val := range result1 {
+		log.Println(val.Name, "----", val.Error)
 	}
-	//return result
+	concurrentTime := time.Since(concurrentStart)
+	log.Println("Concurrent total time:", concurrentTime)
+	start := time.Now()
+	result2 = SequentialFetch(apis)
+	sequentialTime := time.Since(start)
+
+	log.Println("Sequential total time:", sequentialTime)
+
+	for _, val := range result2 {
+		log.Println(val.Name, "----", val.Error)
+	}
 }
-func worker(wg *sync.WaitGroup, jobs <-chan func() error, ctx context.Context, res chan<- error) {
+func Worker(i int, wg *sync.WaitGroup, jobs <-chan API, result chan<- Result) {
 	defer wg.Done()
-	for {
-
-		select {
-		case <-ctx.Done():
-			return
-		case job, ok := <-jobs:
-			if !ok {
-				return
+	client := &http.Client{
+		Timeout: 10 * time.Second,
+	}
+	for job := range jobs {
+		start := time.Now()
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, job.URL, nil)
+		if err != nil {
+			result <- Result{
+				Name:      job.Name,
+				Data:      "0",
+				Error:     err.Error(),
+				TimeTaken: time.Since(start),
 			}
-			err := job()
+			continue
+		}
+		ress := func() Result {
 
-			res <- err
+			resp, err := client.Do(req)
+			if err != nil {
+				return Result{
+					Name:      job.Name,
+					Data:      "0",
+					Error:     err.Error(),
+					TimeTaken: time.Since(start),
+				}
+
+			}
+			defer resp.Body.Close()
+			body, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return Result{
+					Name:      job.Name,
+					Data:      "0",
+					Error:     err.Error(),
+					TimeTaken: time.Since(start),
+				}
+
+			}
+
+			return Result{
+				Name:      job.Name,
+				Data:      string(body),
+				Error:     "",
+				TimeTaken: time.Since(start),
+			}
+		}
+		result <- ress()
+	}
+}
+func SequentialFetch(apis []API) []Result {
+	var results []Result
+
+	client := &http.Client{
+		Timeout: 10 * time.Second,
+	}
+	for _, api := range apis {
+		start := time.Now()
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, api.URL, nil)
+		if err != nil {
+			results = append(results, Result{
+				Name:      api.Name,
+				Data:      "0",
+				Error:     err.Error(),
+				TimeTaken: time.Since(start),
+			})
+			continue
 		}
 
+		ress := func() Result {
+
+			resp, err := client.Do(req)
+			if err != nil {
+				return Result{
+					Name:      api.Name,
+					Data:      "0",
+					Error:     err.Error(),
+					TimeTaken: time.Since(start),
+				}
+
+			}
+			defer resp.Body.Close()
+			body, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return Result{
+					Name:      api.Name,
+					Data:      "0",
+					Error:     err.Error(),
+					TimeTaken: time.Since(start),
+				}
+
+			}
+
+			return Result{
+				Name:      api.Name,
+				Data:      string(body),
+				Error:     "",
+				TimeTaken: time.Since(start),
+			}
+		}
+		results = append(results, ress())
+
 	}
+	return results
 }
